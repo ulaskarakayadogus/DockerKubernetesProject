@@ -1,6 +1,7 @@
 using DockerKubernetesProject;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
+using Prometheus;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,6 +14,8 @@ builder.Services.AddHealthChecks()
 var app = builder.Build();
 
 await EnsureDatabaseAsync(app);
+
+app.UseHttpMetrics();
 
 app.MapGet("/", (IConfiguration config) => new
 {
@@ -42,10 +45,23 @@ app.MapDelete("/api/products/{id:int}", async (int id, AppDbContext db) =>
         ? Results.NoContent()
         : Results.NotFound());
 
+// HPA demosu için CPU yükü üretir
+app.MapGet("/api/stress", (int? ms) =>
+{
+    var duration = TimeSpan.FromMilliseconds(Math.Clamp(ms ?? 200, 1, 2000));
+    var sw = System.Diagnostics.Stopwatch.StartNew();
+    double x = 0;
+    while (sw.Elapsed < duration)
+        x += Math.Sqrt(x + 1);
+    return Results.Ok(new { Pod = Environment.MachineName, sw.ElapsedMilliseconds });
+});
+
 // Liveness: sadece uygulamanın ayakta olduğunu kontrol eder
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
 // Readiness: veritabanı bağlantısını da kontrol eder
 app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") });
+
+app.MapMetrics("/metrics");
 
 app.Run();
 
