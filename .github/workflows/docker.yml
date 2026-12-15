@@ -52,3 +52,55 @@ jobs:
           tags: |
             ${{ env.IMAGE_NAME }}:latest
             ${{ env.IMAGE_NAME }}:${{ github.sha }}
+
+  kind-deploy-test:
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -f DockerKubernetesProject/Dockerfile -t products-api:ci .
+
+      - name: Create kind cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: ci
+
+      - name: Load image into kind
+        run: kind load docker-image products-api:ci --name ci
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+
+      - name: Lint chart
+        run: helm lint helm/products-api
+
+      - name: Install chart
+        run: |
+          helm install demo helm/products-api \
+            --set image.repository=products-api \
+            --set image.tag=ci \
+            --set image.pullPolicy=Never \
+            --set ingress.enabled=false \
+            --set autoscaling.enabled=false \
+            --wait --timeout 5m
+
+      - name: Smoke test
+        run: |
+          kubectl get pods -o wide
+          kubectl port-forward svc/demo-products-api 8080:80 &
+          sleep 5
+          curl -fsS http://localhost:8080/health/ready
+          curl -fsS http://localhost:8080/api/products | tee products.json
+          grep -q "Klavye" products.json
+          curl -fsS -X POST http://localhost:8080/api/products -H "Content-Type: application/json" -d '{"name":"Laptop","price":30000}'
+          curl -fsS http://localhost:8080/api/products | grep -q "Laptop"
+
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          kubectl get all
+          kubectl describe pods
+          kubectl logs -l app.kubernetes.io/name=products-api --tail=100 || true
