@@ -1,0 +1,52 @@
+image:
+  repository: ghcr.io/ulaskarakayadogus/dockerkubernetesproject/products-api
+  tag: latest
+  pullPolicy: IfNotPresent
+
+replicaCount: 2
+
+app:
+  message: "Merhaba Helm'den!"
+
+service:
+  type: ClusterIP
+  port: 80
+  nodePort: null
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 256Mi
+
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "8080"
+  prometheus.io/path: "/metrics"
+
+serviceMonitor:
+  # kube-prometheus-stack kuruluysa true yapın
+  enabled: false
+  interval: 15s
+
+ingress:
+  enabled: true
+  className: nginx
+  host: products.localhost
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 50
+
+postgres:
+  enabled: true
+  image: postgres:17-alpine
+  database: productsdb
+  username: postgres
+  # Demo değeri. Gerçek ortamda: --set postgres.password=... veya harici secret
+  password: postgres
+  storage: 1Gi

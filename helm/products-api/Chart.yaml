@@ -1,0 +1,6 @@
+apiVersion: v2
+name: products-api
+description: .NET 10 Products API ve PostgreSQL için Helm chart
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
