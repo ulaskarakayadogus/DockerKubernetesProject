@@ -1,15 +1,18 @@
+using DockerKubernetesProject;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.EntityFrameworkCore;
+
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddHealthChecks();
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseNpgsql(builder.Configuration.GetConnectionString("Default")));
+
+builder.Services.AddHealthChecks()
+    .AddDbContextCheck<AppDbContext>("database", tags: ["ready"]);
 
 var app = builder.Build();
 
-var products = new List<Product>
-{
-    new(1, "Klavye", 750m),
-    new(2, "Mouse", 350m),
-    new(3, "Monitor", 5200m)
-};
+await EnsureDatabaseAsync(app);
 
 app.MapGet("/", (IConfiguration config) => new
 {
@@ -18,21 +21,50 @@ app.MapGet("/", (IConfiguration config) => new
     Time = DateTime.UtcNow
 });
 
-app.MapGet("/api/products", () => products);
+app.MapGet("/api/products", async (AppDbContext db) =>
+    await db.Products.AsNoTracking().OrderBy(p => p.Id).ToListAsync());
 
-app.MapGet("/api/products/{id:int}", (int id) =>
-    products.FirstOrDefault(p => p.Id == id) is { } product
+app.MapGet("/api/products/{id:int}", async (int id, AppDbContext db) =>
+    await db.Products.FindAsync(id) is { } product
         ? Results.Ok(product)
         : Results.NotFound());
 
-app.MapPost("/api/products", (Product product) =>
+app.MapPost("/api/products", async (Product product, AppDbContext db) =>
 {
-    products.Add(product);
+    product.Id = 0;
+    db.Products.Add(product);
+    await db.SaveChangesAsync();
     return Results.Created($"/api/products/{product.Id}", product);
 });
 
-app.MapHealthChecks("/health");
+app.MapDelete("/api/products/{id:int}", async (int id, AppDbContext db) =>
+    await db.Products.Where(p => p.Id == id).ExecuteDeleteAsync() > 0
+        ? Results.NoContent()
+        : Results.NotFound());
+
+// Liveness: sadece uygulamanın ayakta olduğunu kontrol eder
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+// Readiness: veritabanı bağlantısını da kontrol eder
+app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") });
 
 app.Run();
 
-public record Product(int Id, string Name, decimal Price);
+static async Task EnsureDatabaseAsync(WebApplication app)
+{
+    var logger = app.Logger;
+    for (var attempt = 1; attempt <= 10; attempt++)
+    {
+        try
+        {
+            using var scope = app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.Database.EnsureCreatedAsync();
+            return;
+        }
+        catch (Exception ex) when (attempt < 10)
+        {
+            logger.LogWarning(ex, "Veritabanına bağlanılamadı (deneme {Attempt}/10), 3 sn sonra tekrar denenecek", attempt);
+            await Task.Delay(TimeSpan.FromSeconds(3));
+        }
+    }
+}
