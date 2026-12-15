@@ -23,6 +23,12 @@ spec:
           envFrom:
             - configMapRef:
                 name: products-api-config
+          env:
+            - name: ConnectionStrings__Default
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: ConnectionStrings__Default
           resources:
             requests:
               cpu: 100m
@@ -32,13 +38,13 @@ spec:
               memory: 256Mi
           readinessProbe:
             httpGet:
-              path: /health
+              path: /health/ready
               port: 8080
             initialDelaySeconds: 5
             periodSeconds: 10
           livenessProbe:
             httpGet:
-              path: /health
+              path: /health/live
               port: 8080
             initialDelaySeconds: 10
             periodSeconds: 20
