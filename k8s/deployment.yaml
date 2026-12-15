@@ -16,8 +16,8 @@ spec:
     spec:
       containers:
         - name: products-api
-          image: products-api:1.0
-          imagePullPolicy: IfNotPresent
+          image: ghcr.io/ulaskarakayadogus/dockerkubernetesproject/products-api:latest
+          imagePullPolicy: Always
           ports:
             - containerPort: 8080
           envFrom:
